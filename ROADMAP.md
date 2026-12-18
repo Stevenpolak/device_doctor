@@ -41,7 +41,7 @@ for Device Doctor in HACS), then as `v0.5.0`.
       the companion app (checked 2026-10-08)
 - [ ] An allowed-offline rule on the Growatt inverters behaves overnight
 
-## 2. HACS default store
+## 2. HACS default store (accepted, October 2026)
 
 Today Device Doctor installs as a *custom repository*. In the default store
 anyone can find it in HACS without adding the URL.
@@ -64,13 +64,14 @@ Fixes and checks before submitting:
 - [x] A stable release (not a beta) as latest release
 - [x] Issue templates: bug report asking for the diagnostics download and
       Home Assistant version; feature request
-- [ ] README check: installation via the default store once accepted,
-      screenshots up to date
+- [x] README check: installation via the default store once accepted
+      (since Home Assistant 2026.11 called the Marketplace)
+- [ ] Screenshots up to date
 - [ ] Fresh install test: add as custom repository on a clean Home Assistant,
       install, set up, restart, remove
 - [x] Review the code once more against Home Assistant's integration quality
       checklist (runtime data, unload, diagnostics, translations of errors)
-- [ ] Submit: fork `hacs/default`, branch from master, add
+- [x] Submit: fork `hacs/default`, branch from master, add
       `Stevenpolak/device_doctor` to the `integration` file in alphabetical
       order, fill in the PR template, from the personal account
 
@@ -85,7 +86,8 @@ labelled facts instead of plural grammar, `tests/test_translations.py`
 applies Hassfest's rules to every language file). What remains:
 
 - [x] Dutch (in 0.5.0; review by Steven welcome)
-- [ ] Then de, fr, es, it, pt-BR, pl, sv, da, nb, cs
+- [x] French (#4)
+- [ ] Then de, es, it, pt-BR, pl, sv, da, nb, cs
 - [ ] Use Home Assistant's own UI translations as glossary for menu names and
       tone
 - [x] README section "Languages": how to correct or add a language

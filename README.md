@@ -38,13 +38,13 @@ before you hear about it. A reboot or a short Wi-Fi hiccup won't bother you.
 
 ## Installation
 
-Device Doctor is available in the default HACS store and needs Home Assistant
-2026.3 or newer.
+Device Doctor is available in the Home Assistant **Marketplace** (called HACS
+before Home Assistant 2026.11) and needs Home Assistant 2026.3 or newer.
 
-[![Open your Home Assistant instance and open Device Doctor inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Stevenpolak&repository=device_doctor&category=integration)
+[![Open your Home Assistant instance and open Device Doctor in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Stevenpolak&repository=device_doctor&category=integration)
 
-1. Click the button above to open Device Doctor in HACS, download it, and
-   restart Home Assistant
+1. Click the button above to open Device Doctor in the Marketplace, download
+   it, and restart Home Assistant
 2. Then add the integration:
 
    [![Open your Home Assistant instance and start setting up Device Doctor.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=device_doctor)
@@ -55,7 +55,8 @@ homes, so you can just click **Submit**.
 <details>
 <summary>Without the buttons</summary>
 
-1. Open **HACS**, search for **Device Doctor**, download it, and restart Home Assistant
+1. Go to **Settings → Marketplace** (on Home Assistant before 2026.11: open
+   **HACS**), search for **Device Doctor**, download it, and restart Home Assistant
 2. Go to **Settings → Devices & services → Add integration** and pick **Device Doctor**
 
 </details>
@@ -63,8 +64,8 @@ homes, so you can just click **Submit**.
 <details>
 <summary>Added it as a custom repository before?</summary>
 
-Nothing to do: updates keep coming through HACS, and your settings stay as
-they are.
+Nothing to do: updates keep coming through the Marketplace (or HACS), and
+your settings stay as they are.
 
 </details>
 
