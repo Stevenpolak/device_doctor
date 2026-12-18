@@ -19,9 +19,11 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.device_doctor.const import (
+    CONF_HUB_DOMAINS,
     DEFAULT_OPTIONS,
     DOMAIN,
     EVENT_PROBLEM,
+    EVENT_RECOVERED,
     IGNORE,
     KIND_DEVICE,
     KIND_ENTRY,
@@ -318,3 +320,86 @@ async def test_issue_keys_and_plain_placeholders(
     assert failed_issue.translation_placeholders["reason"] == "—"
     assert quiet_issue.translation_key == "entry_unavailable"
     assert quiet_issue.translation_placeholders["bad"] == "1"
+
+
+async def test_deleted_entry_issue_removed_without_scan(
+    hass: HomeAssistant, coordinator: DeviceDoctorCoordinator
+) -> None:
+    """Deleting a broken integration withdraws its repair right away."""
+    coordinator.async_track_removals()
+    entry = add_integration(hass, "p1", [STATE_UNAVAILABLE])
+    other = add_integration(hass, "fancoil", [STATE_UNAVAILABLE])
+    issue_reg = ir.async_get(hass)
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert issue_reg.async_get_issue(DOMAIN, f"entry_{entry.entry_id}")
+    recovered = async_capture_events(hass, EVENT_RECOVERED)
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert issue_reg.async_get_issue(DOMAIN, f"entry_{entry.entry_id}") is None
+    assert entry.entry_id not in coordinator.data.confirmed
+    assert entry.entry_id not in coordinator.streaks
+    assert not recovered  # deleted, not repaired
+    # Other problems are left alone.
+    assert issue_reg.async_get_issue(DOMAIN, f"entry_{other.entry_id}")
+    assert other.entry_id in coordinator.data.confirmed
+
+
+async def test_deleted_entry_takes_its_device_issues(hass: HomeAssistant) -> None:
+    """Device repairs of a deleted hub integration go with it."""
+    # A made-up hub domain: removing a real one would load its integration.
+    dd_entry = MockConfigEntry(
+        domain=DOMAIN, options={**DEFAULT_OPTIONS, CONF_HUB_DOMAINS: ["testhub"]}
+    )
+    dd_entry.add_to_hass(hass)
+    coordinator = DeviceDoctorCoordinator(hass, dd_entry)
+    coordinator.async_track_removals()
+    entry = add_integration(hass, "testhub", [STATE_UNAVAILABLE, "1"], devices=2)
+    device_id = device_id_of(hass, "testhub")
+    issue_reg = ir.async_get(hass)
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert issue_reg.async_get_issue(DOMAIN, f"device_{device_id}")
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert issue_reg.async_get_issue(DOMAIN, f"device_{device_id}") is None
+    assert not coordinator.data.confirmed
+    await coordinator.async_unload()
+
+
+async def test_deleted_device_issue_removed_without_scan(
+    hass: HomeAssistant, coordinator: DeviceDoctorCoordinator
+) -> None:
+    """Deleting a dead device withdraws its repair right away."""
+    coordinator.async_track_removals()
+    add_integration(hass, "zha", [STATE_UNAVAILABLE, "1"], devices=2)
+    device_id = device_id_of(hass, "zha")
+    issue_reg = ir.async_get(hass)
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert issue_reg.async_get_issue(DOMAIN, f"device_{device_id}")
+
+    dr.async_get(hass).async_remove_device(device_id)
+    await hass.async_block_till_done()
+
+    assert issue_reg.async_get_issue(DOMAIN, f"device_{device_id}") is None
+    assert device_id not in coordinator.data.confirmed
+
+
+async def test_removal_listeners_stop_on_unload(hass: HomeAssistant) -> None:
+    """After unload, removals no longer reach the old coordinator."""
+    entry = MockConfigEntry(domain=DOMAIN, options=dict(DEFAULT_OPTIONS))
+    entry.add_to_hass(hass)
+    coordinator = DeviceDoctorCoordinator(hass, entry)
+    coordinator.async_track_removals()
+    await coordinator.async_unload()
+
+    broken = add_integration(hass, "p1", [STATE_UNAVAILABLE])
+    coordinator.streaks[broken.entry_id] = 1
+    await hass.config_entries.async_remove(broken.entry_id)
+    await hass.async_block_till_done()
+    assert broken.entry_id in coordinator.streaks

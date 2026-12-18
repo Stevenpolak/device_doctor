@@ -8,15 +8,22 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any
 
-from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    SOURCE_IGNORE,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
     issue_registry as ir,
 )
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -166,6 +173,8 @@ class DeviceDoctorCoordinator(DataUpdateCoordinator[ScanResult]):
         # every entity at startup, so only a later write counts as heard.
         self._baseline: dict[str, datetime] = {}
         self._issue_ids: set[str] = set()
+        # Unsubscribe callbacks of the removal listeners.
+        self._unsub_removals: list[CALLBACK_TYPE] = []
         # Options and rule data at setup; a change to these needs a reload.
         self.settings: tuple[Any, ...] = ()
 
@@ -197,8 +206,116 @@ class DeviceDoctorCoordinator(DataUpdateCoordinator[ScanResult]):
         self.last_heard = data.get("last_heard", {})
         self.listening_since = data.get("listening_since", {})
 
+    @callback
+    def async_track_removals(self) -> None:
+        """Forget problems as soon as their integration or device is deleted.
+
+        Without this, the repair of a deleted config entry or device stays
+        open until the next scan and links to something that no longer exists.
+        """
+        if self._unsub_removals:
+            return
+
+        @callback
+        def _entry_changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+            if (
+                change is ConfigEntryChange.REMOVED
+                and entry.entry_id != self.config_entry.entry_id
+            ):
+                self.async_forget(entry_id=entry.entry_id)
+
+        @callback
+        def _device_removed(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
+            self.async_forget(device_id=event.data["device_id"])
+
+        @callback
+        def _is_removal(event_data: dr.EventDeviceRegistryUpdatedData) -> bool:
+            return event_data["action"] == "remove"
+
+        self._unsub_removals = [
+            async_dispatcher_connect(
+                self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed
+            ),
+            self.hass.bus.async_listen(
+                dr.EVENT_DEVICE_REGISTRY_UPDATED,
+                _device_removed,
+                event_filter=_is_removal,
+            ),
+        ]
+
+    @callback
+    def async_forget(
+        self, *, entry_id: str | None = None, device_id: str | None = None
+    ) -> None:
+        """Drop the problems of a deleted config entry or device, and their repairs.
+
+        A deleted config entry also takes the device problems that belong to
+        it. No "recovered" event is fired: it was deleted, not repaired.
+        """
+
+        def gone(pid: str, problem: Problem | None) -> bool:
+            if pid in (entry_id, device_id):
+                return True
+            return (
+                entry_id is not None
+                and problem is not None
+                and problem.entry_id == entry_id
+            )
+
+        problems: dict[str, Problem] = {}
+        for source in (
+            self._restored,
+            *(
+                (self.data.confirmed, self.data.candidates, self.data.offline)
+                if self.data
+                else ()
+            ),
+        ):
+            problems |= source
+        forgotten = {
+            pid
+            for pid in problems.keys() | self.streaks.keys()
+            if gone(pid, problems.get(pid))
+        }
+        if not forgotten:
+            return
+
+        for pid in forgotten:
+            self.streaks.pop(pid, None)
+            self._restored.pop(pid, None)
+            for store in (
+                self.last_ok,
+                self.down_since,
+                self.returns,
+                self.last_heard,
+                self.listening_since,
+            ):
+                store.pop(pid, None)
+        for kind in (KIND_ENTRY, KIND_DEVICE):
+            for pid in forgotten:
+                issue_id = f"{kind}_{pid}"
+                if issue_id in self._issue_ids:
+                    ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+                    self._issue_ids.discard(issue_id)
+
+        if self.data:
+            for source in (
+                self.data.confirmed,
+                self.data.candidates,
+                self.data.offline,
+            ):
+                for pid in forgotten:
+                    source.pop(pid, None)
+            self.data.healthy -= forgotten
+            # Let the sensors show the new counts right away.
+            self.async_update_listeners()
+        self._store.async_delay_save(self._data_to_store, 10)
+
     async def async_unload(self) -> None:
         """Persist state and withdraw our repair issues."""
+        for unsub in self._unsub_removals:
+            unsub()
+        self._unsub_removals.clear()
         await self._store.async_save(self._data_to_store())
         for issue_id in self._issue_ids:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
